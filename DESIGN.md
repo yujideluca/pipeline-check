@@ -1,6 +1,6 @@
 # pipeline-check: design
 
-Last updated: 2026-10-25
+Last updated: 2026-12-14
 
 ## 1. What it is
 A Rust program that measures a project (gate, architecture rule, fitness functions, DORA figures, read-only GitHub
@@ -29,6 +29,7 @@ script and the optional pre-push hook.
 
 | Date | Type | Decision | Why |
 |---|---|---|---|
+| 2026-12-14 | Preventive | **Monthly architecture review** (due 2026-11-22, run late): pipeline-check v0.8.0 working copy, local mode, report of 2026-12-14: 0 falhas, 0 avisos, 0 pulados, but only 3 checks exist (gate, arquitetura, shellcheck) because `pipeline-check.toml` has no `[github]`, `[dora]` or gate-time limit; 4 proposals (unprotected public `main`, missing config sections, stale DESIGN.md, stale issue #5), listed in the review reply and not yet created as issues. Bug-finding test updated (`docs/TESTES-AUTOMATIZADOS.md`): 8 new DORA tests, `dora.rs` went from 17 surviving mutants to 0; no program defect found, no release | Monthly review standard (ADR-0013): the program measures, the skill judges |
 | 2026-11-07 | Corrective | **The gate never inherits git's hook variables** (PC-19, v0.8.0). Pushing workflow-memory's v0.7.0 pin from a git worktree ran the pre-push hook; git exported `GIT_DIR` (the real repository) to it, the gate inherited it, and the sync tests' git commands acted on the real repository: they pushed ten test commits to `main` (the last deleting every file), pointed `origin` at a temp folder and set a test identity. Restored by a new commit with the last good tree (no force-push). Fixed in the program, so every project is covered at once, and in workflow-memory's tests. Rejected: unsetting in each copied hook wrapper (twelve copies to keep right). | A check that runs untrusted-by-construction code (tests) must not hand it the keys to the repository it guards. |
 | 2026-11-07 | Corrective | **Traceability never skips silently** (PC-18, v0.7.0). After PC-17 an audit of every project found more forms that were skipped without a word: tags after code (status-quo, QuizApp), in docstrings (codex-pbar) and in Elm test names (wiki), a second `REQ` on one line (radiology), a `|` inside backticks that cut the PC-14 text, and a configured test folder that does not exist. The rule now: anything that looks like a requirement row or a tag is either read or named as a problem. Rejected: a list of exceptions per project (each new form would be silent again). | A check that can silently ignore its input proves nothing; every input is read or refused. |
 | 2026-11-07 | Corrective | **Malformed ids fail instead of vanishing** (PC-17, v0.6.0). Radiology V2 used `AN-V2-1..3`: the id parser read only `XX-<digits>`, so the rows were skipped without a message, the regenerated matrix dropped them and the gate failed far from the cause, after the work was committed. The format was written only in the parser. Now the check names the bad id and the format. Rejected: accepting compound ids (every project's matrices and tags would then have two formats). | A rule known only to a parser must fail loudly where the mistake is made. |
