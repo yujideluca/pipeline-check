@@ -1,7 +1,7 @@
 //! Check c: fitness functions, each with a limit; warning from `aviso_a`, failure at 100 %.
 use crate::config::{Config, Fitness, Kind};
 use crate::fsutil::{has_ext, walk};
-use crate::report::{classify, Check};
+use crate::report::{classify, Check, Status};
 use std::path::Path;
 
 fn measure(root: &Path, f: &Fitness, gate_seconds: Option<f64>) -> Result<(f64, Option<String>), String> {
@@ -10,9 +10,10 @@ fn measure(root: &Path, f: &Fitness, gate_seconds: Option<f64>) -> Result<(f64, 
             let mut biggest = (0usize, String::from("(no files)"));
             for dir in &f.dirs {
                 for p in walk(&root.join(dir)).into_iter().filter(|p| has_ext(p, &f.extensions)) {
-                    let n = std::fs::read_to_string(&p).map(|t| t.lines().count()).unwrap_or(0);
+                    let name = p.strip_prefix(root).unwrap_or(&p).display().to_string(); // default-ok: the full path names the file just as well
+                    let n = std::fs::read_to_string(&p).map_err(|e| format!("cannot read {name}: {e}"))?.lines().count();
                     if n > biggest.0 {
-                        biggest = (n, p.strip_prefix(root).unwrap_or(&p).display().to_string());
+                        biggest = (n, name);
                     }
                 }
             }
@@ -35,7 +36,11 @@ pub fn check_all(root: &Path, cfg: &Config, gate_seconds: Option<f64>, measure_o
         .filter(|f| !(measure_only && f.kind == Kind::GateSeconds))
         .map(|f| match measure(root, f, gate_seconds) {
             Ok((value, nota)) => {
-                Check::new(&f.id, classify(value, f.limit, cfg.aviso_a), Some(value), Some(f.limit), nota)
+                let status = match classify(value, f.limit, cfg.aviso_a) {
+                    Status::Falha if f.warn_only => Status::Aviso,
+                    status => status,
+                };
+                Check::new(&f.id, status, Some(value), Some(f.limit), nota)
             }
             // A measurement that could not be taken is never "ok" (PC-4).
             Err(why) => Check::skipped(&f.id, false, &why),

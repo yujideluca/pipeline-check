@@ -191,3 +191,33 @@ fn the_gate_does_not_inherit_the_git_variables_a_hook_exports() {
     }
     assert!(seen.lines().any(|l| l == "GIT_EDITOR"), "other variables still pass: {seen}");
 }
+
+// REQ PC-22
+#[test]
+fn a_warn_only_limit_is_aviso_at_and_above_the_limit_and_the_default_still_fails() {
+    for (extra, at_limit) in [("", Status::Falha), ("warn_only = false\n", Status::Falha), ("warn_only = true\n", Status::Aviso)] {
+        let (root, cfg) = fixture(&format!("[[fitness]]\nid = \"lines\"\nkind = \"max_file_lines\"\nlimit = 20\ndirs = [\"core/src\"]\nextensions = [\"kt\"]\n{extra}"));
+        for (n, expected) in [(10, Status::Ok), (20, at_limit), (30, at_limit)] {
+            write_lines(&root.join("core/src/Clean.kt"), n, None);
+            let r = run(&root, &cfg, &Options { mode: Mode::Ci, skip_gate: true, measure_only: true, no_github: true, now: 0 }, &NoGh);
+            let c = r.checks.iter().find(|c| c.id == "lines").unwrap();
+            assert_eq!((c.status, c.valor), (expected, Some(n as f64)), "{extra:?} {n}");
+        }
+    }
+}
+
+// REQ PC-3, PC-4
+#[test]
+fn a_file_that_cannot_be_read_is_never_measured_as_empty() {
+    let (root, cfg) = fixture("[[fitness]]\nid = \"lines\"\nkind = \"max_file_lines\"\nlimit = 20\ndirs = [\"core/src\"]\nextensions = [\"kt\"]\n");
+    std::fs::write(root.join("core/src/Binary.kt"), [0xff, 0xfe]).unwrap();
+    std::fs::remove_file(root.join("core/build.gradle.kts")).unwrap();
+    let r = run(&root, &cfg, &Options { mode: Mode::Ci, skip_gate: true, measure_only: true, no_github: true, now: 0 }, &NoGh);
+    let get = |id: &str| r.checks.iter().find(|c| c.id == id).unwrap().clone();
+    let arch = get("arquitetura");
+    let note = arch.nota.unwrap();
+    assert_eq!(arch.status, Status::Falha);
+    assert!(note.contains("cannot read core/src/Binary.kt") && note.contains("cannot read core/build.gradle.kts"), "{note}");
+    assert_eq!(get("lines").status, Status::Pulado);
+    assert!(get("lines").nota.unwrap().contains("cannot read core/src/Binary.kt"));
+}

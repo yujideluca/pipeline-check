@@ -23,6 +23,7 @@ impl Gh for RealGh {
 
 pub const CI_ID: &str = "ci-verde";
 pub const PROTECTION_ID: &str = "protecao-de-branch";
+const UNREADABLE: &str = "GitHub answer unreadable";
 
 /// (last completed run is green, share of completed runs that succeeded)
 pub fn ci_runs(gh: &dyn Gh, cfg: &Github) -> (Check, Option<f64>) {
@@ -31,12 +32,14 @@ pub fn ci_runs(gh: &dyn Gh, cfg: &Github) -> (Check, Option<f64>) {
         Ok(t) => t,
         Err(e) => return (Check::skipped(CI_ID, false, &format!("cannot ask GitHub: {}", e.trim())), None),
     };
-    let runs: Vec<serde_json::Value> = serde_json::from_str(&text).unwrap_or_default();
+    let Ok(runs) = serde_json::from_str::<Vec<serde_json::Value>>(&text) else {
+        return (Check::skipped(CI_ID, false, UNREADABLE), None);
+    };
     // A cancelled or skipped run says nothing about the code (PC-11).
     let undecided = ["cancelled", "skipped", "neutral", "stale"];
     let done: Vec<&serde_json::Value> = runs
         .iter()
-        .filter(|r| r["status"] == "completed" && !undecided.contains(&r["conclusion"].as_str().unwrap_or("")))
+        .filter(|r| r["status"] == "completed" && !undecided.contains(&r["conclusion"].as_str().unwrap_or(""))) // default-ok: a conclusion that is not text is in no undecided list, so the run is judged
         .collect();
     let rate = (!done.is_empty())
         .then(|| 100.0 * done.iter().filter(|r| r["conclusion"] == "success").count() as f64 / done.len() as f64);
@@ -60,7 +63,10 @@ pub fn protection(gh: &dyn Gh, cfg: &Github) -> Check {
     let path = format!("repos/{}/branches/{}/protection/required_status_checks", cfg.repo, cfg.branch);
     match gh.run(&["api", &path]) {
         Ok(text) => {
-            let v: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
+            let listed = |v: &serde_json::Value| v["contexts"].is_array() || v["checks"].is_array();
+            let Some(v) = serde_json::from_str::<serde_json::Value>(&text).ok().filter(listed) else { // default-ok: the failure is reported on the next line
+                return Check::skipped(PROTECTION_ID, false, UNREADABLE);
+            };
             let named = |key: &str, field: &str| {
                 v[key].as_array().is_some_and(|a| a.iter().any(|x| x[field].as_str().or(x.as_str()) == Some(&cfg.required_check)))
             };
@@ -161,6 +167,21 @@ pub mod tests {
         assert_eq!(protection(&denied, &excepted).status, Status::Pulado);
         let gone = fake("api", Err("gh unavailable: not found"));
         assert_eq!(protection(&gone, &excepted).status, Status::Pulado);
+    }
+
+    // REQ PC-23
+    #[test]
+    fn an_unreadable_answer_is_pulado_and_never_read_as_empty() {
+        let cases = [
+            ci_runs(&fake("run", Ok("<html>rate limited</html>")), &cfg()).0,
+            ci_runs(&fake("run", Ok(r#"{"message":"x"}"#)), &cfg()).0,
+            protection(&fake("api", Ok("<html>rate limited</html>")), &cfg()),
+            protection(&fake("api", Ok(r#"{"message":"x"}"#)), &cfg()),
+        ];
+        for c in cases {
+            assert_eq!((c.status, c.nota.as_deref()), (Status::Pulado, Some("GitHub answer unreadable")), "{}", c.id);
+        }
+        assert_eq!(ci_runs(&fake("run", Ok("<html>")), &cfg()).1, None);
     }
 
     // REQ PC-7

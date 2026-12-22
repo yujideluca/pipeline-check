@@ -17,3 +17,7 @@ extensions = ["rs"]
 
 [shellcheck]
 extra_files = ["consumer/pre-push", "tools/hooks/pre-push"]
+
+[code_rules]
+# A silent default or a dropped assert lets a failure pass as a result (PC-20, PC-21).
+dirs = ["src"]

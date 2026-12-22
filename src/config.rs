@@ -20,6 +20,18 @@ pub struct Config {
     pub pre_push: PrePush,
     pub traceability: Option<Traceability>,
     pub shellcheck: Option<Shellcheck>,
+    pub code_rules: Option<CodeRules>,
+}
+
+/// `[code_rules]`: search the sources for silent substitute values and dropped asserts (PC-20, PC-21).
+#[derive(Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct CodeRules {
+    /// folders searched; a folder that does not exist fails
+    pub dirs: Vec<String>,
+    /// scripts without extension, read as shell
+    #[serde(default)]
+    pub extra_files: Vec<String>,
 }
 
 /// `[shellcheck]`: lint every tracked `*.sh` (and the listed extra files) with `shellcheck`, when it is installed.
@@ -142,6 +154,9 @@ pub struct Fitness {
     pub extensions: Vec<String>,
     /// file_size: the file to measure; absent file means the check is skipped
     pub path: Option<String>,
+    /// reaching the limit is `aviso`, never `falha` (PC-22)
+    #[serde(default)]
+    pub warn_only: bool,
 }
 
 #[derive(Deserialize, Debug)]

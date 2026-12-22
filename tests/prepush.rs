@@ -76,7 +76,7 @@ fn a_push_that_changes_only_unguarded_paths_is_not_checked() {
     git(&root, &["add", "-A"]);
     git(&root, &["commit", "-qm", "event"]);
     let second = git(&root, &["rev-parse", "HEAD"]);
-    assert_eq!(changed_files(&root, &first, &second), ["events/e2.md"]);
+    assert_eq!(changed_files(&root, &first, &second).unwrap(), ["events/e2.md"]);
     assert_eq!(pre_push(&root, &cfg, &line(&second, "refs/heads/main", &first), 0, &NoGh), 0);
     std::fs::write(root.join("src/b.kt"), "z").unwrap();
     git(&root, &["add", "-A"]);
@@ -89,7 +89,7 @@ fn a_push_that_changes_only_unguarded_paths_is_not_checked() {
 #[test]
 fn a_new_main_or_an_unknown_remote_commit_checks_every_file() {
     let (root, sha, cfg) = repo(&["src/a.kt"], "exit 1", "[\"src/\"]");
-    assert_eq!(changed_files(&root, ZERO, &sha).len(), 2); // src/a.kt and pipeline-check.toml
+    assert_eq!(changed_files(&root, ZERO, &sha).unwrap().len(), 2); // src/a.kt and pipeline-check.toml
     let unknown = "1111111111111111111111111111111111111111";
     assert_eq!(pre_push(&root, &cfg, &line(&sha, "refs/heads/main", unknown), 0, &NoGh), 1);
 }
@@ -114,4 +114,20 @@ fn the_binary_reads_the_refs_from_stdin_and_exits_1_to_block() {
         .spawn().unwrap();
     std::io::Write::write_all(child.stdin.as_mut().unwrap(), line(&sha, "refs/heads/main", ZERO).as_bytes()).unwrap();
     assert_eq!(child.wait().unwrap().code(), Some(1));
+}
+
+// REQ PC-13
+#[test]
+fn a_push_whose_changed_files_git_cannot_list_is_checked_not_waved_through() {
+    let (root, _, cfg) = repo(&["src/a.kt"], "exit 1", "[\"src/\"]");
+    let missing = "2222222222222222222222222222222222222222";
+    assert_eq!(pre_push(&root, &cfg, &line(missing, "refs/heads/main", ZERO), 0, &NoGh), 1);
+}
+
+// REQ PC-13
+#[test]
+fn an_unknown_remote_commit_still_respects_the_guard_over_every_file() {
+    let (root, sha, cfg) = repo(&["src/a.kt"], "exit 1", "[\"elsewhere/\"]");
+    let unknown = "1111111111111111111111111111111111111111";
+    assert_eq!(pre_push(&root, &cfg, &line(&sha, "refs/heads/main", unknown), 0, &NoGh), 0);
 }

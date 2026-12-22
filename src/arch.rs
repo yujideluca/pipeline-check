@@ -52,23 +52,34 @@ fn violates(code: &str, forbidden: &[String]) -> bool {
     })
 }
 
+/// The text of a file to be checked; one that cannot be read is a violation, never an empty file.
+fn readable(path: &Path, name: &str, violations: &mut Vec<String>) -> Option<String> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => Some(text),
+        Err(e) => {
+            violations.push(format!("cannot read {name}: {e}"));
+            None
+        }
+    }
+}
+
 pub fn check(root: &Path, cfg: &Architecture) -> Check {
     let exts = vec!["kt".to_string(), "java".to_string()];
     let mut violations: Vec<String> = Vec::new();
     for dir in &cfg.pure_dirs {
         for file in walk(&root.join(dir)).into_iter().filter(|p| has_ext(p, &exts)) {
-            let text = std::fs::read_to_string(&file).unwrap_or_default();
+            let rel = file.strip_prefix(root).unwrap_or(&file).display(); // default-ok: the full path names the file just as well
+            let Some(text) = readable(&file, &rel.to_string(), &mut violations) else { continue };
             let mut in_block = false;
             for (i, line) in text.lines().enumerate() {
                 if violates(&code_of(line, &mut in_block), &cfg.forbidden) {
-                    let rel = file.strip_prefix(root).unwrap_or(&file).display();
                     violations.push(format!("{rel}:{}: {}", i + 1, line.trim()));
                 }
             }
         }
     }
     for build in &cfg.build_files {
-        let text = std::fs::read_to_string(root.join(build)).unwrap_or_default();
+        let Some(text) = readable(&root.join(build), build, &mut violations) else { continue };
         for (i, line) in text.lines().enumerate() {
             let code = line.trim_start();
             let lower = code.to_lowercase();

@@ -274,8 +274,13 @@ pub fn resolve(root: &Path, raw: &str, home: &str) -> PathBuf {
 }
 
 fn source_dir(root: &Path, s: &Source) -> PathBuf {
-    let raw = s.env.as_ref().and_then(|v| std::env::var(v).ok()).unwrap_or_else(|| s.dir.clone());
-    resolve(root, &raw, &std::env::var("HOME").unwrap_or_default())
+    let raw = match s.env.as_ref().and_then(std::env::var_os) {
+        Some(set) => set.to_string_lossy().into_owned(),
+        None => s.dir.clone(),
+    };
+    // Without HOME a `~/` folder stays unexpanded, does not exist, and the run fails naming it.
+    let home = std::env::var("HOME").unwrap_or_else(|_| "~".into());
+    resolve(root, &raw, &home)
 }
 
 /// Runs the check; prints the problems; returns the process exit code (0 ok, 1 gaps, 2 unreadable input).
@@ -312,7 +317,7 @@ pub fn run(root: &Path, cfg: &Traceability) -> i32 {
     for u in a.unknown.iter().chain(&a.malformed) {
         println!("{u}");
     }
-    if !a.ok() {
+    if !a.ok() { // default-ok: this is the analysis's own verdict, not a discarded error
         return 1;
     }
     println!("traceability ok: {} requirements, all covered by tagged tests", a.reqs.len());

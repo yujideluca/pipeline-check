@@ -27,7 +27,7 @@ pub fn check_with(root: &Path, cfg: &Shellcheck, program: &str) -> Check {
         Ok(o) if o.status.success() => Check::new(ID, Status::Ok, Some(files.len() as f64), None, Some(format!("{} scripts", files.len()))),
         Ok(o) => {
             let out = String::from_utf8_lossy(&o.stdout);
-            let first = out.lines().find(|l| l.starts_with("In ")).unwrap_or("shellcheck reported problems");
+            let first = out.lines().find(|l| l.starts_with("In ")).unwrap_or("shellcheck reported problems"); // default-ok: only the wording of the note; the check is falha either way
             Check::new(ID, Status::Falha, Some(files.len() as f64), None, Some(first.to_string()))
         }
     }

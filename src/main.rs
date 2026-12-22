@@ -98,7 +98,7 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     }
     for c in &report.checks {
-        println!("{:<8} {:<22} {}", format!("{:?}", c.status).to_uppercase(), c.id, c.nota.as_deref().unwrap_or(""));
+        println!("{:<8} {:<22} {}", format!("{:?}", c.status).to_uppercase(), c.id, c.nota.as_deref().unwrap_or("")); // default-ok: a check without a note prints none
     }
     println!("mode {:?}; report: {}", report.modo, out.display());
     ExitCode::from(report.exit_code() as u8)

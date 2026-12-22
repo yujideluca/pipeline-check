@@ -1,5 +1,6 @@
 //! pipeline-check: measures a project and blocks the merge; it never judges (ADR-0013).
 pub mod arch;
+pub mod code_rules;
 pub mod config;
 pub mod dora;
 pub mod fitness;
@@ -39,6 +40,9 @@ pub fn run(root: &Path, cfg: &Config, opts: &Options, gh: &dyn Gh) -> Report {
     checks.push(arch::check(root, &cfg.architecture));
     if let Some(sc) = &cfg.shellcheck {
         checks.push(shellcheck::check(root, sc));
+    }
+    if let Some(rules) = &cfg.code_rules {
+        checks.extend(code_rules::check(root, rules));
     }
     checks.extend(fitness::check_all(root, cfg, gate_seconds, opts.measure_only));
 

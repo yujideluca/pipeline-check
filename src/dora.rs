@@ -56,44 +56,47 @@ pub fn median(mut v: Vec<f64>) -> Option<f64> {
     Some(if n % 2 == 1 { v[n / 2] } else { (v[n / 2 - 1] + v[n / 2]) / 2.0 })
 }
 
-fn git(repo: &Path, args: &[&str]) -> String {
-    Command::new("git")
-        .arg("-C")
-        .arg(repo)
-        .args(args)
-        .output()
-        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
-        .unwrap_or_default()
+/// The output of a git command; `None` when git could not answer, which is not the same as an empty answer.
+fn git(repo: &Path, args: &[&str]) -> Option<String> {
+    let out = Command::new("git").arg("-C").arg(repo).args(args).output().ok()?; // default-ok: None is "no data" for the caller, not a value
+    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
-fn releases(feed: &Path, since: u64) -> Vec<Release> {
-    git(feed, &["log", "--all", "--format=%at\t%s"])
+fn releases(feed: &Path, since: u64) -> Option<Vec<Release>> {
+    let found = git(feed, &["log", "--all", "--format=%at\t%s"])?
         .lines()
         .filter_map(|l| {
             let (at, subject) = l.split_once('\t')?;
-            parse_release(at.parse().ok()?, subject)
+            parse_release(at.parse().ok()?, subject) // default-ok: a line that is not a release is left out by design
         })
         .filter(|r| r.at >= since)
-        .collect()
+        .collect();
+    Some(found)
 }
 
 pub fn compute(root: &Path, cfg: &DoraCfg, now: u64, ci_rate: Option<f64>) -> Dora {
     let since = now.saturating_sub(cfg.days * 86_400);
     let mut dora = Dora { ci_taxa_sucesso: ci_rate, ..Dora::default() };
 
-    let log = std::fs::read_to_string(root.join(&cfg.decision_log)).unwrap_or_default();
-    let rows = decision_rows(&log);
-    let since_date = iso_date(since);
-    dora.retrabalho = share(&rows, &since_date, "Corrective");
-    dora.parcela_preventiva = share(&rows, &since_date, "Preventive");
+    // An unreadable decision log leaves both shares absent (PC-6: no data is never a made-up zero).
+    if let Ok(log) = std::fs::read_to_string(root.join(&cfg.decision_log)) {
+        let rows = decision_rows(&log);
+        let since_date = iso_date(since);
+        dora.retrabalho = share(&rows, &since_date, "Corrective");
+        dora.parcela_preventiva = share(&rows, &since_date, "Preventive");
+    }
 
-    if let Some(feed) = cfg.feed_path.as_deref().map(shellexpand_home).filter(|p| p.is_dir()) {
-        let rel = releases(&feed, since);
+    let feed = cfg.feed_path.as_deref().map(shellexpand_home).filter(|p| p.is_dir());
+    if let Some(rel) = feed.and_then(|f| releases(&f, since)) {
         dora.frequencia = Some(rel.len() as f64 / (cfg.days as f64 / 7.0).max(1.0));
         let lead: Vec<f64> = rel
             .iter()
             .filter(|r| r.stable)
-            .filter_map(|r| git(root, &["show", "-s", "--format=%at", &r.sha]).trim().parse::<u64>().ok().map(|c| (r.at.saturating_sub(c)) as f64 / 3600.0))
+            .filter_map(|r| {
+                let commit = git(root, &["show", "-s", "--format=%at", &r.sha])?;
+                let at = commit.trim().parse::<u64>().ok()?; // default-ok: a release without a known commit has no lead time
+                Some((r.at.saturating_sub(at)) as f64 / 3600.0)
+            })
             .collect();
         dora.lead_time = median(lead);
     }

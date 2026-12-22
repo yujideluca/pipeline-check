@@ -13,14 +13,15 @@ build_files = ["core/build.gradle.kts"]  # build files that must not name them
 [[fitness]]
 id = "arquivo-maior"
 kind = "max_file_lines"                  # or "file_size" (path = "...") or "gate_seconds"
-limit = 400
+limit = 400                              # stops one file growing until nobody can review a change to it
 dirs = ["core/src"]
 extensions = ["kt"]
+# warn_only = true                       # aviso instead of falha at or above the limit (PC-22)
 
 [[fitness]]
 id = "gate-segundos"
 kind = "gate_seconds"
-limit = 1200
+limit = 1200                             # a slow gate gets skipped
 
 [github]                                 # local mode only
 repo = "yujideluca/my-project"
@@ -46,3 +47,7 @@ extensions = ["py", "kt", "js"]
 # severity = "warning"
 # exclude = ["SC1090", "SC1091"]        # defaults: sourcing ~/.cargo/env on purpose
 # extra_files = ["tools/hooks/pre-push"] # scripts without the .sh extension
+
+[code_rules]                            # optional: silent substitute values and dropped asserts (PC-20, PC-21)
+dirs = ["core/src"]                     # folders searched; a missing one fails
+# extra_files = ["tools/hooks/pre-push"] # scripts without extension, read as shell

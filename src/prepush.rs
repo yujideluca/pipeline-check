@@ -10,19 +10,20 @@ use std::process::Command;
 const ZERO: &str = "0000000000000000000000000000000000000000";
 
 fn git(root: &Path, args: &[&str]) -> Option<String> {
-    let out = Command::new("git").arg("-C").arg(root).args(args).output().ok()?;
+    let out = Command::new("git").arg("-C").arg(root).args(args).output().ok()?; // default-ok: None means git gave no answer, and every caller handles that
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
 /// Files a push would change: the diff when the remote commit is known here, else every file of the pushed commit.
-pub fn changed_files(root: &Path, remote_sha: &str, local_sha: &str) -> Vec<String> {
+/// `None` when git cannot list them.
+pub fn changed_files(root: &Path, remote_sha: &str, local_sha: &str) -> Option<Vec<String>> {
     let known = remote_sha != ZERO && git(root, &["cat-file", "-e", remote_sha]).is_some();
     let text = if known {
         git(root, &["diff", "--name-only", remote_sha, local_sha])
     } else {
         git(root, &["ls-tree", "-r", "--name-only", local_sha])
     };
-    text.unwrap_or_default().lines().map(str::to_string).collect()
+    text.map(|t| t.lines().map(str::to_string).collect())
 }
 
 pub fn guarded(files: &[String], guard: &[String]) -> bool {
@@ -38,14 +39,15 @@ pub fn pre_push(root: &Path, cfg: &Config, stdin: &str, now: u64, gh: &dyn Gh) -
             continue;
         }
         let files = changed_files(root, remote_sha, local_sha);
-        if !guarded(&files, &cfg.pre_push.guard) {
+        // An unknown list of files is not an empty one: the push is checked.
+        if files.is_some_and(|f| !guarded(&f, &cfg.pre_push.guard)) {
             continue;
         }
         println!("pre-push: running pipeline-check before pushing main (skip with git push --no-verify)");
         let opts = Options { mode: Mode::Local, skip_gate: false, measure_only: false, no_github: true, now };
         let report = run(root, cfg, &opts, gh);
         for c in &report.checks {
-            println!("{:<8} {:<22} {}", format!("{:?}", c.status).to_uppercase(), c.id, c.nota.as_deref().unwrap_or(""));
+            println!("{:<8} {:<22} {}", format!("{:?}", c.status).to_uppercase(), c.id, c.nota.as_deref().unwrap_or("")); // default-ok: a check without a note prints none
         }
         if report.exit_code() != 0 {
             eprintln!("pre-push: a check failed; main was not pushed");
